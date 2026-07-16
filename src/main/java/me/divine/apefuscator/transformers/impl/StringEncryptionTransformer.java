@@ -25,12 +25,13 @@ public class StringEncryptionTransformer extends Transformer implements Opcodes 
             AtomicReference<ClassNode> stringEncrypt = new AtomicReference<>();
             obfuscator.classes().forEach(classNode -> {
                 if (stringEncrypt.get() == null) {
-                    ClassNode classNode1 = ClassUtil.copy(classNode);
+                    ClassNode classNode1 = new ClassNode(Opcodes.ASM8);
                     stringEncrypt.set(classNode1);
+                    classNode1.version = classNode.version;
                     classNode1.access =  Opcodes.ACC_PUBLIC;
                     classNode1.name = "lol/smd/ShaEKFather";
                     classNode1.sourceFile = "ShaEKFather.java";
-                    classNode1.superName = null;
+                    classNode1.superName = "java/lang/Object";
                     classNode1.outerClass = null;
                     classNode1.innerClasses.clear();
                     classNode1.fields.clear();

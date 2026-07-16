@@ -282,8 +282,7 @@ public class NameTransformer extends Transformer {
                         "Zajchu", "Eviratted", "Dortware", "Memeware", "Floydware", "Pandaware",
                         "SRC", "FREE", "Skidded", "Pasted", "HowManyBytesInRadiumPaste", "Ketamine", "Zane",
                         "HomoBus", "Devonshire", "Rd", "Hauppauge", "NY", "Jinthium", "Haram",
-                        "Halal", "Allah", "Final", "Roy", "Hwang", "HomoBus", "Devonshire", "Rd",
-                        "Hauppauge", "NY", "Jinthium", "Roy", "Hwang", "Beandog", "Powered", "By", "Nefarious", "Intent",
+                        "Halal", "Allah", "Final", "Roy", "Hwang", "Beandog", "Powered", "By", "Nefarious", "Intent",
                         "Diablo", "IntentStore", "RCE", "Vincent", "ImNotObfuscated", "Rat", "Loader",
                         "Robert", "Lopresti", "Ware"
                 };

@@ -17,11 +17,12 @@ public class Main {
                 .input(Path.of("input", "irc.jar"))
                 .output(Path.of("output", "Aped-IRC.jar"))
                 .ignored("best", "javassist", "org", "net/minecraft/server/management", "ru", "javassist", "shadersmod", "optifine", "best", "kotlin", "com", "joptsimple")
-                .addTransformer(new JarFillerTransformer(1000))
+//                .addTransformer(new JarFillerTransformer(1000))
+//                .addTransformer(new TryCatchTransformer())
 //                .addTransformer(new NameTransformer(NameTransformer.ENTERPRISE))
 //                .addTransformer(new SourceFileTransformer(true))
-//                .addTransformer(new StringEncryptionTransformer())
-                .addTransformer(new ObjectiferTransformer())
+                .addTransformer(new StringEncryptionTransformer())
+//                .addTransformer(new ObjectiferTransformer())
                 .build()
                 .start();  // start the apefuscator
 

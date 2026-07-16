@@ -15,29 +15,6 @@ public class FlowTransformer extends me.divine.apefuscator.transformers.Transfor
         super("Flow", "weird thing");
     }
 
-    public void hi() {
-        try {
-            try {
-                try {
-                    try {
-                        if (Math.random() >= 0.0) {
-                            System.out.println("hg");
-                        }
-                    } catch (Exception e) {
-                        throw new RuntimeException(e);
-                    }
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-
-        } catch (Exception e) {
-            System.exit(-1);
-        }
-    }
-
     @Override
     public void transform(Apefuscator obfuscator) {
         obfuscator.classes().forEach(classNode -> {
