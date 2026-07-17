@@ -5,6 +5,7 @@ import me.divine.apefuscator.utils.ClassUtil;
 import me.divine.apefuscator.utils.FileUtil;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.io.FileNotFoundException;
@@ -125,7 +126,11 @@ public class Apefuscator {
 
             classes.forEach((ignored, classNode) -> {
                 try {
-                    byte[] data = ClassUtil.classToBytes(classNode, writerMode);
+                    // Recompute frames only for the classes we actually transform (non-ignored
+                    // + generated helpers). Ignored classes keep their original, valid frames -
+                    // recomputing those with an incomplete hierarchy could silently corrupt them.
+                    int flags = ignoredList.contains(classNode) ? writerMode : (writerMode | ClassWriter.COMPUTE_FRAMES);
+                    byte[] data = ClassUtil.classToBytes(classNode, flags, classes);
                     zipOutputStream.putNextEntry(new ZipEntry(classNode.name + ".class"));
                     zipOutputStream.write(data);
                 } catch (Exception e) {

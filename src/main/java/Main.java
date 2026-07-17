@@ -9,7 +9,7 @@ public class Main {
         System.out.println("Loading Apefuscator v1.0");
         Apefuscator.builder()
                 .readerFlag(0)
-                .writerFlag(0)
+                .writerFlag(ClassWriter.COMPUTE_FRAMES )
 //                .input(Path.of("input", "Test2.jar"))
 //                .output(Path.of("output", "Aped-Test2.jar"))
 //                .input(Path.of("input", "Test.jar"))

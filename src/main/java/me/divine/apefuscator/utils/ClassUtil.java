@@ -11,6 +11,7 @@ import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.util.ArrayList;
+import java.util.Map;
 
 public final class ClassUtil {
 
@@ -50,6 +51,18 @@ public final class ClassUtil {
 
     public static byte[] classToBytes(ClassNode classNode, int writerMode) {
         ClassWriter classWriter = new ClassWriter(writerMode);
+        classNode.accept(classWriter);
+
+        return classWriter.toByteArray();
+    }
+
+    /**
+     * Serializes a class using an {@link ApeClassWriter} so that {@code COMPUTE_FRAMES}
+     * can recompute stack-map frames without loading the jar's own classes off the
+     * classpath. Pass the full class map so the writer can resolve the type hierarchy.
+     */
+    public static byte[] classToBytes(ClassNode classNode, int writerMode, Map<String, ClassNode> hierarchy) {
+        ClassWriter classWriter = new ApeClassWriter(writerMode, hierarchy);
         classNode.accept(classWriter);
 
         return classWriter.toByteArray();
