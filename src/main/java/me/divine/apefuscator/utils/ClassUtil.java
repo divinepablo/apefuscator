@@ -55,6 +55,17 @@ public final class ClassUtil {
         return classWriter.toByteArray();
     }
 
+    /**
+     * Like {@link #classToBytes(ClassNode, int)} but resolves type merges against {@code classMap}, so
+     * {@link ClassWriter#COMPUTE_FRAMES} works for classes that only exist in the jar being processed.
+     */
+    public static byte[] classToBytes(ClassNode classNode, int writerMode, java.util.Map<String, ClassNode> classMap) {
+        ClassWriter classWriter = new ApefuscatorClassWriter(writerMode, classMap);
+        classNode.accept(classWriter);
+
+        return classWriter.toByteArray();
+    }
+
     public static ClassNode copy(ClassNode classNode) {
         if (classNode == null)
             return null;

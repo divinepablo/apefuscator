@@ -120,19 +120,23 @@ public class Apefuscator {
     private void save() {
         LOGGER.info("Saving output file: {}", output);
 
+        // Stable snapshot of the full class set (including ignored classes, which are still valid
+        // supertypes) for COMPUTE_FRAMES type resolution. Taken before the loop below removes entries.
+        Map<String, ClassNode> resolutionMap = new HashMap<>(classes);
+
         try (ZipOutputStream zipOutputStream = new ZipOutputStream(new FileOutputStream(output.toFile()))) {
             zipOutputStream.setLevel(9);
 
             classes.forEach((ignored, classNode) -> {
                 try {
-                    byte[] data = ClassUtil.classToBytes(classNode, writerMode);
+                    byte[] data = ClassUtil.classToBytes(classNode, writerMode, resolutionMap);
                     zipOutputStream.putNextEntry(new ZipEntry(classNode.name + ".class"));
                     zipOutputStream.write(data);
                 } catch (Exception e) {
                     LOGGER.error("Error when saving a class", e);
                     e.printStackTrace();
                     try {
-                        byte[] data = ClassUtil.classToBytes(originalClasses.get(classNode.name), writerMode);
+                        byte[] data = ClassUtil.classToBytes(originalClasses.get(classNode.name), writerMode, resolutionMap);
 
                         zipOutputStream.putNextEntry(new ZipEntry(classNode.name + ".class"));
                         zipOutputStream.write(data);

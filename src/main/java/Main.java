@@ -1,5 +1,6 @@
 import me.divine.apefuscator.Apefuscator;
 import me.divine.apefuscator.transformers.impl.*;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 
 import java.nio.file.Path;
@@ -8,8 +9,8 @@ public class Main {
     public static void main(String[] args) {
         System.out.println("Loading Apefuscator v1.0");
         Apefuscator.builder()
-                .readerFlag(0)
-                .writerFlag(0)
+                .readerFlag(ClassReader.EXPAND_FRAMES)
+                .writerFlag(ClassWriter.COMPUTE_FRAMES)
 //                .input(Path.of("input", "Test2.jar"))
 //                .output(Path.of("output", "Aped-Test2.jar"))
 //                .input(Path.of("input", "Test.jar"))
@@ -22,6 +23,7 @@ public class Main {
 //                .addTransformer(new NameTransformer(NameTransformer.ENTERPRISE))
 //                .addTransformer(new SourceFileTransformer(true))
                 .addTransformer(new StringEncryptionTransformer())
+                .addTransformer(new InvokeDynamicTransformer())
 //                .addTransformer(new ObjectiferTransformer())
                 .build()
                 .start();  // start the apefuscator
