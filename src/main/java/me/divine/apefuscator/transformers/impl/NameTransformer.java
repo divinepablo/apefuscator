@@ -3,7 +3,6 @@ package me.divine.apefuscator.transformers.impl;
 import me.divine.apefuscator.Apefuscator;
 import me.divine.apefuscator.transformers.Transformer;
 import me.divine.apefuscator.utils.ASMUtils;
-import me.divine.apefuscator.utils.ClassUtil;
 import me.divine.apefuscator.utils.MemberRemapper;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -78,9 +77,7 @@ public class NameTransformer extends Transformer {
                 }
 
                 if (methodNode.localVariables != null) {
-                    methodNode.localVariables.forEach(local -> {
-                        local.name = getName(5);
-                    });
+                    methodNode.localVariables.forEach(local -> local.name = getName(5));
                 }
 
                 if (canRename(classNode, methodNode, obfuscator)) {
@@ -152,7 +149,7 @@ public class NameTransformer extends Transformer {
             classNode.access &= ~Opcodes.ACC_STATIC;
             classNode.access |= Opcodes.ACC_PUBLIC;
 
-            String name = "";
+            String name;
             switch (namingMode) {
                 case TROLL:
                     name = "tear/x/eviate/hypixel/bypass/extraordinaire/";

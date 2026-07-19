@@ -1,6 +1,7 @@
 package me.divine.apefuscator;
 
 import me.divine.apefuscator.transformers.Transformer;
+import me.divine.apefuscator.utils.BytecodeVerifier;
 import me.divine.apefuscator.utils.ClassUtil;
 import me.divine.apefuscator.utils.FileUtil;
 import org.apache.logging.log4j.LogManager;
@@ -10,6 +11,7 @@ import org.objectweb.asm.tree.ClassNode;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -36,7 +38,13 @@ public class Apefuscator {
     private final CopyOnWriteArrayList<ClassNode> ignoredList = new CopyOnWriteArrayList<>();
     private final int readerMode;
     private final int writerMode;
+    private final boolean verifyOutput;
     private String mainClass = "";
+    private final Random random = new SecureRandom();
+
+    public Random getRandom() {
+        return random;
+    }
 
     public String getMainClass() {
         return mainClass;
@@ -63,6 +71,7 @@ public class Apefuscator {
         this.ignoredStrings.addAll(builder.ignored);
         this.readerMode = builder.read;
         this.writerMode = builder.writer;
+        this.verifyOutput = builder.verifyOutput;
         this.onlyIncluded.addAll(builder.onlyIncluded);
 
         System.out.println();
@@ -130,6 +139,8 @@ public class Apefuscator {
             classes.forEach((ignored, classNode) -> {
                 try {
                     byte[] data = ClassUtil.classToBytes(classNode, writerMode, resolutionMap);
+                    if (verifyOutput)
+                        verify(classNode.name, data, resolutionMap);
                     zipOutputStream.putNextEntry(new ZipEntry(classNode.name + ".class"));
                     zipOutputStream.write(data);
                 } catch (Exception e) {
@@ -175,6 +186,24 @@ public class Apefuscator {
         LOGGER.info("Saved output file: {}\n", output);
 
 
+    }
+
+    /**
+     * Runs ASM's analyzer/verifier over the just-written bytes for {@code className}. On failure, dumps the
+     * bytecode-with-stack listing to {@code <output-dir>/verify/<className>.txt} so the bad frame can be
+     * inspected without running (and crashing on) the obfuscated jar. Only active when {@code verifyOutput}.
+     */
+    private void verify(String className, byte[] data, Map<String, ClassNode> resolutionMap) {
+        BytecodeVerifier.Result result = BytecodeVerifier.verifyBytes(data, resolutionMap);
+        if (result.isVerified())
+            return;
+
+        Path parent = output.toAbsolutePath().getParent();
+        Path reportDir = (parent == null ? Path.of("") : parent).resolve("verify");
+        Path reportFile = reportDir.resolve(className.replace('/', '.') + ".txt");
+        BytecodeVerifier.writeReport(result, reportFile);
+        LOGGER.error("Class {} failed verification (methods: {}); dumped bytecode+stack to {}",
+                className, result.getFailedMethods(), reportFile);
     }
 
     public void start() {
@@ -255,6 +284,7 @@ public class Apefuscator {
         private int read;
         private int writer;
         private boolean onlyIncluding;
+        private boolean verifyOutput;
 
 
         public ApefuscatorBuilder input(Path input) {
@@ -273,6 +303,15 @@ public class Apefuscator {
         }
         public ApefuscatorBuilder readerFlag(int read) {
             this.read = read;
+            return this;
+        }
+
+        /**
+         * When enabled, each written class is run through {@link BytecodeVerifier}; classes that fail
+         * verification get a bytecode-with-stack dump written to {@code <output-dir>/verify/}.
+         */
+        public ApefuscatorBuilder verifyOutput(boolean verifyOutput) {
+            this.verifyOutput = verifyOutput;
             return this;
         }
 
