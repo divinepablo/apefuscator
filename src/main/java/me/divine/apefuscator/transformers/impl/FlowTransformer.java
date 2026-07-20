@@ -6,8 +6,6 @@ import me.divine.apefuscator.flow.ControlFlowGraph;
 import me.divine.apefuscator.transformers.Transformer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.objectweb.asm.Label;
-import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.*;
 import org.objectweb.asm.tree.analysis.Analyzer;
@@ -16,16 +14,7 @@ import org.objectweb.asm.tree.analysis.BasicInterpreter;
 import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
+import java.util.*;
 
 public class FlowTransformer extends Transformer implements Opcodes {
 
@@ -61,7 +50,8 @@ public class FlowTransformer extends Transformer implements Opcodes {
     private InsnList randomError(Apefuscator apefuscator) {
         InsnList insnList = new InsnList();
 
-        int choice = apefuscator.getRandom().nextInt(4);
+//        int choice = apefuscator.getRandom().nextInt(3);
+        int choice = 3;
 
         switch (choice) {
             case 0: {
@@ -80,20 +70,20 @@ public class FlowTransformer extends Transformer implements Opcodes {
                 insnList.add(new VarInsnNode(Opcodes.ISTORE, alloc2));
                 break;
             }
+//            case 2: {
+//                int alloc = currentLocals.alloc(1);
+//                int alloc2 = currentLocals.alloc(1);
+//                insnList.add(new IntInsnNode(Opcodes.BIPUSH, apefuscator.getRandom().nextInt(1000)));
+//                insnList.add(new VarInsnNode(Opcodes.ISTORE, alloc));
+//                insnList.add(new InsnNode(Opcodes.ICONST_0));
+//                insnList.add(new VarInsnNode(Opcodes.ISTORE, alloc2));
+//                insnList.add(new VarInsnNode(Opcodes.ILOAD, alloc));
+//                insnList.add(new VarInsnNode(Opcodes.ILOAD, alloc2));
+//                insnList.add(new InsnNode(Opcodes.IDIV));
+//                insnList.add(new VarInsnNode(Opcodes.ISTORE, currentLocals.alloc(1)));
+//                break;
+//            }
             case 2: {
-                int alloc = currentLocals.alloc(1);
-                int alloc2 = currentLocals.alloc(1);
-                insnList.add(new IntInsnNode(Opcodes.BIPUSH, apefuscator.getRandom().nextInt(1000)));
-                insnList.add(new VarInsnNode(Opcodes.ISTORE, alloc));
-                insnList.add(new InsnNode(Opcodes.ICONST_0));
-                insnList.add(new VarInsnNode(Opcodes.ISTORE, alloc2));
-                insnList.add(new VarInsnNode(Opcodes.ILOAD, alloc));
-                insnList.add(new VarInsnNode(Opcodes.ILOAD, alloc2));
-                insnList.add(new InsnNode(Opcodes.IDIV));
-                insnList.add(new VarInsnNode(Opcodes.ISTORE, currentLocals.alloc(1)));
-                break;
-            }
-            case 3: {
 
                 insnList.add(new InsnNode(Opcodes.ICONST_1));
                 insnList.add(new IntInsnNode(Opcodes.NEWARRAY, Opcodes.T_INT));
@@ -106,6 +96,10 @@ public class FlowTransformer extends Transformer implements Opcodes {
 
                 break;
             }
+            case 3:
+                insnList.add(new InsnNode(Opcodes.ACONST_NULL));
+                insnList.add(new InsnNode(Opcodes.ATHROW));
+                break;
 
         }
 
@@ -273,29 +267,180 @@ public class FlowTransformer extends Transformer implements Opcodes {
             ControlFlowGraph cfg = ControlFlowGraph.build(methodNode);
 
 
-            if ((flowMask & FLATTEN) != 0) {
-//                cfg.blocks().forEach(basicBlock -> {
-//                    if (basicBlock.successors().isEmpty() || basicBlock.entryLabel() == null)
-//                        return;
-//
-//                });
-                LabelNode start = new LabelNode();
-//                LookupSwitchInsnNode lookup = new LookupSwitchInsnNode(start, );
-                JumpInsnNode jump = new JumpInsnNode(Opcodes.GOTO, start);
-            }
+            if ((flowMask & FLATTEN) != 0)
+                flatten(obfuscator, classNode, methodNode, cfg);
 
-            if ((flowMask & TRYCATCH) != 0) {
+
+            cfg = ControlFlowGraph.build(methodNode);
+            if ((flowMask & TRYCATCH) != 0)
                 tryCatchSpam(obfuscator, classNode, methodNode, cfg);
-            }
 
             currentLocals.commit(methodNode);
         }));
     }
 
+    private void flatten(Apefuscator obfuscator, ClassNode classNode, MethodNode methodNode, ControlFlowGraph cfg) {
+        if (methodNode.name.equals("<init>") || methodNode.name.equals("<clinit>")) return;
+        if (!methodNode.tryCatchBlocks.isEmpty()) return; // exception ranges unsupported here
+
+        // Drop unreachable trailing label-only blocks (the method-end label most methods carry): they have
+        // no real instruction and no successor, and would otherwise abort flattening for no reason.
+        List<BasicBlock> blocks = new ArrayList<>();
+        for (BasicBlock b : cfg.blocks())
+            if (!(b.lastInsn() == null && b.successors().isEmpty()))
+                blocks.add(b);
+        if (blocks.size() < 2) return;
+
+        Map<LabelNode, BasicBlock> labelToBlock = new IdentityHashMap<>();
+        for (BasicBlock b : blocks)
+            if (b.entryLabel() != null) labelToBlock.put(b.entryLabel(), b);
+
+        // Validate before mutating: resolvable branch targets and every non-returning block has a
+        // successor. If anything is off, leave the method alone rather than half-rewrite it.
+        for (BasicBlock b : blocks) {
+            if (b.first() == null) return;
+            AbstractInsnNode term = b.lastInsn();
+            int op = term == null ? -1 : term.getOpcode();
+            boolean exits = term != null && ((op >= IRETURN && op <= RETURN) || op == ATHROW);
+            if (!exits && b.successors().isEmpty()) return;
+            if (term instanceof JumpInsnNode) {
+                if (labelToBlock.get(((JumpInsnNode) term).label) == null) return;
+            } else if (term instanceof TableSwitchInsnNode) {
+                TableSwitchInsnNode ts = (TableSwitchInsnNode) term;
+                if (labelToBlock.get(ts.dflt) == null) return;
+                for (LabelNode l : ts.labels) if (labelToBlock.get(l) == null) return;
+            } else if (term instanceof LookupSwitchInsnNode) {
+                LookupSwitchInsnNode ls = (LookupSwitchInsnNode) term;
+                if (labelToBlock.get(ls.dflt) == null) return;
+                for (LabelNode l : ls.labels) if (labelToBlock.get(l) == null) return;
+            }
+        }
+
+        // The local-variable table references labels we drop/relocate, and flattening destroys the
+        // original scoping anyway — strip it so the dropped trailing labels leave no dangling references.
+        methodNode.localVariables = null;
+
+        // Assign a distinct random state and a case label to each block.
+        Map<BasicBlock, Integer> stateOf = new IdentityHashMap<>();
+        Map<BasicBlock, LabelNode> caseOf = new IdentityHashMap<>();
+        Set<Integer> used = new HashSet<>();
+        for (BasicBlock b : blocks) {
+            int key;
+            do { key = obfuscator.getRandom().nextInt(); } while (!used.add(key));
+            stateOf.put(b, key);
+            caseOf.put(b, new LabelNode());
+        }
+
+        // Dispatch switch: keys sorted ascending (required by LOOKUPSWITCH), parallel with case labels.
+        List<BasicBlock> sorted = new ArrayList<>(blocks);
+        sorted.sort(Comparator.comparingInt(stateOf::get));
+        int[] keys = new int[sorted.size()];
+        LabelNode[] caseLabels = new LabelNode[sorted.size()];
+        for (int i = 0; i < sorted.size(); i++) {
+            keys[i] = stateOf.get(sorted.get(i));
+            caseLabels[i] = caseOf.get(sorted.get(i));
+        }
+
+        int stateVar = currentLocals.alloc(1);
+        LabelNode dispatch = new LabelNode();
+        LabelNode dfault = new LabelNode();
+
+        InsnList body = new InsnList();
+        body.add(new LdcInsnNode(stateOf.get(cfg.entryBlock()))); // start at the entry block's state
+        body.add(new VarInsnNode(ISTORE, stateVar));
+        body.add(dispatch);
+        body.add(new VarInsnNode(ILOAD, stateVar));
+        body.add(new LookupSwitchInsnNode(dfault, keys, caseLabels));
+
+        for (BasicBlock b : sorted) {
+            body.add(caseOf.get(b));
+            AbstractInsnNode term = b.lastInsn();
+            for (AbstractInsnNode n : new ArrayList<>(b.instructions())) {
+                if (n == term) continue; // terminator handled separately
+                methodNode.instructions.remove(n);
+                body.add(n);
+            }
+            emitTerminator(body, b, term, labelToBlock, stateOf, stateVar, dispatch, methodNode);
+        }
+
+        body.add(dfault);
+        body.add(new InsnNode(ACONST_NULL));
+        body.add(new InsnNode(ATHROW));
+
+        methodNode.instructions = body;
+    }
+
+    /** Rewrites block {@code b}'s terminator into state assignment(s) + goto dispatch (or leaves exits). */
+    private void emitTerminator(InsnList body, BasicBlock b, AbstractInsnNode term,
+                                Map<LabelNode, BasicBlock> labelToBlock, Map<BasicBlock, Integer> stateOf,
+                                int stateVar, LabelNode dispatch, MethodNode methodNode) {
+        if (term == null) { // pure fall-through block
+            emitGoto(body, b.successors().get(0), stateOf, stateVar, dispatch);
+            return;
+        }
+        methodNode.instructions.remove(term);
+        int op = term.getOpcode();
+        if (op == GOTO) {
+            emitGoto(body, labelToBlock.get(((JumpInsnNode) term).label), stateOf, stateVar, dispatch);
+        } else if (term instanceof JumpInsnNode) { // conditional branch
+            JumpInsnNode jin = (JumpInsnNode) term;
+            BasicBlock target = labelToBlock.get(jin.label);
+            BasicBlock fall = otherSuccessor(b, target);
+            LabelNode taken = new LabelNode();
+            jin.label = taken;                                      // condition-true path
+            body.add(jin);
+            emitGoto(body, fall, stateOf, stateVar, dispatch);      // condition false: fall-through
+            body.add(taken);
+            emitGoto(body, target, stateOf, stateVar, dispatch);    // condition true: jump target
+        } else if (term instanceof TableSwitchInsnNode || term instanceof LookupSwitchInsnNode) {
+            emitSwitch(body, term, labelToBlock, stateOf, stateVar, dispatch);
+        } else if ((op >= IRETURN && op <= RETURN) || op == ATHROW) {
+            body.add(term); // exits the method; leave as-is
+        } else {
+            body.add(term); // ordinary instruction, then fall through
+            emitGoto(body, b.successors().get(0), stateOf, stateVar, dispatch);
+        }
+    }
+
+    /** Retargets each switch case to a stub that sets the target block's state and jumps to dispatch. */
+    private void emitSwitch(InsnList body, AbstractInsnNode term, Map<LabelNode, BasicBlock> labelToBlock,
+                            Map<BasicBlock, Integer> stateOf, int stateVar, LabelNode dispatch) {
+        Map<LabelNode, LabelNode> stubs = new IdentityHashMap<>();
+        if (term instanceof LookupSwitchInsnNode) {
+            LookupSwitchInsnNode ls = (LookupSwitchInsnNode) term;
+            ls.dflt = stubs.computeIfAbsent(ls.dflt, k -> new LabelNode());
+            for (int i = 0; i < ls.labels.size(); i++)
+                ls.labels.set(i, stubs.computeIfAbsent(ls.labels.get(i), k -> new LabelNode()));
+        } else {
+            TableSwitchInsnNode ts = (TableSwitchInsnNode) term;
+            ts.dflt = stubs.computeIfAbsent(ts.dflt, k -> new LabelNode());
+            for (int i = 0; i < ts.labels.size(); i++)
+                ts.labels.set(i, stubs.computeIfAbsent(ts.labels.get(i), k -> new LabelNode()));
+        }
+        body.add(term);
+        for (Map.Entry<LabelNode, LabelNode> e : stubs.entrySet()) {
+            body.add(e.getValue());
+            emitGoto(body, labelToBlock.get(e.getKey()), stateOf, stateVar, dispatch);
+        }
+    }
+
+    private void emitGoto(InsnList body, BasicBlock target, Map<BasicBlock, Integer> stateOf,
+                          int stateVar, LabelNode dispatch) {
+        body.add(new LdcInsnNode(stateOf.get(target))); // LDC handles arbitrary int state values
+        body.add(new VarInsnNode(ISTORE, stateVar));
+        body.add(new JumpInsnNode(GOTO, dispatch));
+    }
+
+    private BasicBlock otherSuccessor(BasicBlock b, BasicBlock target) {
+        for (BasicBlock s : b.successors())
+            if (s != target) return s;
+        return target; // conditional whose branch target is also its fall-through
+    }
+
     private void tryCatchSpam(Apefuscator obfuscator, ClassNode classNode, MethodNode methodNode, ControlFlowGraph cfg) {
 
         if (methodNode.name.equals("<init>") || methodNode.name.equals("<clinit>")) return;
-        Set<LabelNode> stackEmptyEntries = stackEmptyLabels(classNode.name, methodNode);
+        Set<AbstractInsnNode> stackEmptyEntries = stackEmptyInsns(classNode.name, methodNode);
         if (stackEmptyEntries == null) return; // couldn't analyse the method; leave it untouched
 
         cfg.blocks().forEach(basicBlock -> {
@@ -323,7 +468,7 @@ public class FlowTransformer extends Transformer implements Opcodes {
      * stack. Returns {@code null} if the method can't be analysed (in which case it should be left alone).
      * Computed against the current instruction list, so call it before mutating.
      */
-    private Set<LabelNode> stackEmptyLabels(String owner, MethodNode methodNode) {
+    private Set<AbstractInsnNode> stackEmptyInsns(String owner, MethodNode methodNode) {
         // Injection (opaque predicate, randomSlop) grows the operand stack without updating maxStack, and
         // the Analyzer enforces maxStack. Give it a safe over-estimate (stack slots can't exceed twice the
         // instruction count); COMPUTE_FRAMES recomputes the real maxStack at save time regardless.
@@ -335,11 +480,11 @@ public class FlowTransformer extends Transformer implements Opcodes {
         } catch (AnalyzerException e) {
             return null;
         }
-        Set<LabelNode> result = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<AbstractInsnNode> result = Collections.newSetFromMap(new IdentityHashMap<>());
         int i = 0;
         for (AbstractInsnNode insn = methodNode.instructions.getFirst(); insn != null; insn = insn.getNext(), i++) {
-            if (insn instanceof LabelNode && frames[i] != null && frames[i].getStackSize() == 0)
-                result.add((LabelNode) insn);
+            if (frames[i] != null && frames[i].getStackSize() == 0)
+                result.add(insn);
         }
         return result;
     }

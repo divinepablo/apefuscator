@@ -37,6 +37,21 @@ public class NameTransformer extends Transformer {
         this.namingMode = namingMode;
     }
 
+    public HashMap<String, String> getMappings() {
+        return mappings;
+    }
+    public String getMapping(String key) {
+        return mappings.get(key);
+    }
+    public String getOrCreateMapping(String key) {
+        if (getMapping(key) == null) {
+            String uniqueName = getUniqueName();
+            mappings.put(key, uniqueName);
+            return uniqueName;
+        }
+        return getMapping(key);
+    }
+
     @Override
     public void transform(Apefuscator obfuscator) {
         obfuscator.getLogger().info("Finding all parents and subclasses");
@@ -83,7 +98,7 @@ public class NameTransformer extends Transformer {
                 if (canRename(classNode, methodNode, obfuscator)) {
                     String key = String.format("%s.%s%s", classNode.name, methodNode.name, methodNode.desc);
                     String name = getName(3);
-                    if (mappings.containsKey(key)) {
+                    if (mappings.containsValue(name)) {
                         name += getName(3);
                     }
                     if (classesThing.containsKey(classNode)) {
@@ -166,11 +181,8 @@ public class NameTransformer extends Transformer {
 
             }
 
-            name += getName(1);
-//                String name = (namingMode == 47 ? "tear/x/eviate/hypixel/bypass/extraordinaire/" : "enterprise/") + getName(ThreadLocalRandom.current().nextInt(40, 100));
-            while (mappings.containsValue(name)) {
-                name += getName(1);
-            }
+            //                String name = (namingMode == 47 ? "tear/x/eviate/hypixel/bypass/extraordinaire/" : "enterprise/") + getName(ThreadLocalRandom.current().nextInt(40, 100));
+            name = getUniqueName(name);
 
             if (classNode.name.contains("PlayerProfileCache"))
                 return;
@@ -193,6 +205,16 @@ public class NameTransformer extends Transformer {
         applyMappings(obfuscator);
         obfuscator.getLogger().info("Saving mappings");
         saveMappings();
+    }
+
+    private String getUniqueName(String name) {
+        do {
+            name += getName(1);
+        } while (mappings.containsValue(name));
+        return name;
+    }
+    private String getUniqueName() {
+        return getUniqueName("");
     }
 
     private void applyMappings(Apefuscator obfuscator) {

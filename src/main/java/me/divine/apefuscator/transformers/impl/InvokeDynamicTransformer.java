@@ -14,6 +14,9 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import java.lang.invoke.CallSite;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public class InvokeDynamicTransformer extends Transformer {
     Logger LOGGER = LogManager.getLogger(InvokeDynamicTransformer.class);
@@ -29,7 +32,13 @@ public class InvokeDynamicTransformer extends Transformer {
         // Make sure the bootstrap method holder is present in the output jar.
         RuntimeInjector.ensure(obfuscator, RuntimeInjector.BOOTSTRAP_OWNER);
         RuntimeInjector.ensure(obfuscator, RuntimeInjector.DECRYPTOR_OWNER);
-
+        Handle bootstrapMethod = new Handle(H_INVOKESTATIC, "runtime/Bootstrapper",
+                hihellothere(obfuscator),
+                "(Ljava/lang/invoke/MethodHandles$Lookup;"
+                        + "Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
+                        "Ljava/lang/String;" +
+                        "Ljava/lang/String;)"
+                        + "Ljava/lang/invoke/CallSite;", false);
         obfuscator.classes().forEach(classNode -> {
             // Never rewrite the bootstrapper's own calls — it would recurse trying to bootstrap itself.
             if (RuntimeInjector.SKIP_INVOKEDYNAMIC.contains(classNode.name))
@@ -44,7 +53,7 @@ public class InvokeDynamicTransformer extends Transformer {
                         // they can't be routed through the bootstrap's Class.forName/findVirtual,
                         // so leave them as a normal call.
                         if (call.owner.startsWith("[")) return;
-                        InvokeDynamicInsnNode invokeDynamic = getIndy(call);
+                        InvokeDynamicInsnNode invokeDynamic = getIndy(bootstrapMethod, call);
                         methodNode.instructions.insertBefore(instruction, invokeDynamic);
                         methodNode.instructions.remove(instruction);
                     }
@@ -54,14 +63,18 @@ public class InvokeDynamicTransformer extends Transformer {
         });
     }
 
-    private static InvokeDynamicInsnNode getIndy(MethodInsnNode call) {
-        Handle bootstrapMethod = new Handle(H_INVOKESTATIC, "runtime/Bootstrapper",
-                "bootstrap",
-                "(Ljava/lang/invoke/MethodHandles$Lookup;"
-                        + "Ljava/lang/String;Ljava/lang/invoke/MethodType;" +
-                        "Ljava/lang/String;" +
-                        "Ljava/lang/String;)"
-                        + "Ljava/lang/invoke/CallSite;", false);
+    private static String hihellothere(Apefuscator obfuscator) {
+        Optional<?> hi = (obfuscator.getTransformers().stream().filter(transformer -> transformer instanceof NameTransformer)).findFirst();
+        if (hi.isEmpty()) {
+            return "bootstrap";
+        } else {
+            NameTransformer transformer = ((NameTransformer) hi.get());
+            return transformer.getOrCreateMapping(String.format("%s.%s%s", RuntimeInjector.BOOTSTRAP_OWNER, "bootstrap", "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/invoke/CallSite;"));
+        }
+    }
+
+    private static InvokeDynamicInsnNode getIndy(final Handle handle, MethodInsnNode call) {
+
 
         // For instance calls the receiver is on the stack, so it must be the first
         // parameter of the call-site descriptor (Bootstrapper drops it again for
@@ -76,6 +89,6 @@ public class InvokeDynamicTransformer extends Transformer {
             desc = Type.getMethodDescriptor(Type.getReturnType(call.desc), withReceiver);
         }
 
-        return new InvokeDynamicInsnNode("hidden", desc, bootstrapMethod, StringEncryptionTransformer.getInstance().encrypt(call.owner), StringEncryptionTransformer.getInstance().encrypt(call.name));
+        return new InvokeDynamicInsnNode("hidden", desc, handle, StringEncryptionTransformer.getInstance().encrypt(call.owner), StringEncryptionTransformer.getInstance().encrypt(call.name));
     }
 }
